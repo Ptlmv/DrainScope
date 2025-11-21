@@ -1,0 +1,59 @@
+
+  EPA STORM WATER MANAGEMENT MODEL - VERSION 5.2 (Build 5.2.4)
+  PYSWMM TOOLKIT API - VERSION v1.0 (2023-11-27)
+  ------------------------------------------------------------
+
+  WARNING 04: minimum elevation drop used for Conduit G60F090_G60F070_l1
+  WARNING 04: minimum elevation drop used for Conduit G61F060_G61F140_l1
+  WARNING 04: minimum elevation drop used for Conduit G62F012_G62F011_l1
+  WARNING 04: minimum elevation drop used for Conduit G70F301_G70F11P_l1
+  WARNING 04: minimum elevation drop used for Conduit G70F301_G70F11P_l2
+  WARNING 04: minimum elevation drop used for Conduit G71F290_G71F280_l1
+  WARNING 04: minimum elevation drop used for Conduit G71R050_G71U10F_l1
+  WARNING 04: minimum elevation drop used for Conduit G72K875_G72F874_l1
+  WARNING 04: minimum elevation drop used for Conduit G73F340_G73F330_l1
+  WARNING 04: minimum elevation drop used for Conduit G76R180_G76R185_l1
+  WARNING 10: crest elevation raised to downstream invert for regulator Link G60F61Yo1
+  WARNING 02: maximum depth increased for Node G60K200
+  WARNING 02: maximum depth increased for Node G60K210
+  WARNING 02: maximum depth increased for Node G60U01F
+  
+  ****************
+  Analysis Options
+  ****************
+  Flow Units ............... CMS
+  Process Models:
+    Rainfall/Runoff ........ YES
+    RDII ................... NO
+    Snowmelt ............... NO
+    Groundwater ............ NO
+    Flow Routing ........... YES
+    Ponding Allowed ........ YES
+    Water Quality .......... NO
+  Infiltration Method ...... HORTON
+  Flow Routing Method ...... DYNWAVE
+  Surcharge Method ......... EXTRAN
+  Starting Date ............ 08/14/2011 12:14:00
+  Ending Date .............. 08/14/2011 21:00:00
+  Antecedent Dry Days ...... 0.0
+  Report Time Step ......... 00:01:00
+  Wet Time Step ............ 00:01:00
+  Dry Time Step ............ 00:15:00
+  Routing Time Step ........ 4.00 sec
+  Variable Time Step ....... YES
+  Maximum Trials ........... 20
+  Number of Threads ........ 2
+  Head Tolerance ........... 0.001500 m
+  
+  
+  *********************
+  Rainfall File Summary
+  *********************
+  Station    First        Last         Recording   Periods    Periods    Periods
+  ID         Date         Date         Frequency  w/Precip    Missing    Malfunc.
+  -------------------------------------------------------------------------------
+  rg5425     01/04/2011   12/29/2011       1 min     30824          0          0
+
+  rg5427     01/01/2011   12/29/2011       1 min     30404          0          0
+
+  
