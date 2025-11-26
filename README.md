@@ -29,6 +29,8 @@ This project includes both a backend and a frontend:
 For implementation details and developer-oriented documentation, see  
 👉 [`ARCHITECTURE.md`](./ARCHITECTURE.md).
 
+---
+
 ## Run
 
 ### Backend
