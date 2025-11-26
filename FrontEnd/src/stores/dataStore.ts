@@ -2,6 +2,7 @@ import { defineStore } from "pinia";
 import { ref } from "vue";
 import axios from "axios";
 import * as d3 from "d3";
+import ModifyCard from "@/compenents/views/mapView/ModifyCard.vue";
 
 // 存储geojson的内容
 export const useGeoData = defineStore("geoData", () => {
@@ -20,11 +21,15 @@ export const useGeoData = defineStore("geoData", () => {
     links: Map<string, number>;
     subcatchments: Map<string, number>;
     ditches: Map<string, number>;
+    node2NextNode: Map<string, string>;
+    node2Link: Map<string, string>;
   }>({
     nodes: new Map(),
     links: new Map(),
     subcatchments: new Map(),
     ditches: new Map(),
+    node2NextNode: new Map(),
+    node2Link: new Map(),
   }); // 名字到索引的映射
 
   const setData = (newData: {
@@ -51,6 +56,18 @@ export const useGeoData = defineStore("geoData", () => {
     });
     data.value.topology.ditches.features.forEach((ditch, index) => {
       name2IndexMap.value.ditches.set(ditch.properties.from_node, index);
+    });
+    data.value.topology.links.features.forEach((link) => {
+      name2IndexMap.value.node2NextNode.set(
+        link.properties.from_node,
+        link.properties.to_node
+      );
+    });
+    data.value.topology.links.features.forEach((link) => {
+      name2IndexMap.value.node2Link.set(
+        link.properties.from_node,
+        link.properties.name
+      );
     });
   };
 
@@ -244,44 +261,54 @@ export const useModifyData = defineStore("modifyData", () => {
   // 存储修改的属性
   const changedProperties = ref<{
     subs: Map<string, Record<string, any>>;
+    imperviousness: Map<string, Record<string, any>>;
     links: Map<string, Record<string, any>>;
     nodes: Map<string, Record<string, any>>;
-    imperviousness: Map<string, Record<string, any>>;
+    nextNodes: Map<string, Record<string, any>>;
   }>({
     subs: new Map(),
+    imperviousness: new Map(),
     links: new Map(),
     nodes: new Map(),
-    imperviousness: new Map(),
+    nextNodes: new Map(),
   });
 
   // 初始化
   const initChangedProperties = () => {
     changedProperties.value.subs = new Map();
+    changedProperties.value.imperviousness = new Map();
     changedProperties.value.links = new Map();
     changedProperties.value.nodes = new Map();
-    changedProperties.value.imperviousness = new Map();
+    changedProperties.value.nextNodes = new Map();
 
     useSolutionData()
       .getSolutionChangedProperties()
       .forEach((item) => {
         const [type, name, attribute, changedValue] = item;
         if (type === "Subcatchment") {
-          changedProperties.value.subs.set(type + "." + name, {
-            [attribute]: changedValue,
-          });
+          if (attribute === "current_imperviousness") {
+            changedProperties.value.imperviousness.set(type + "." + name, {
+              [attribute]: changedValue,
+            });
+          } else if (attribute === "current_outlet") {
+            changedProperties.value.subs.set(type + "." + name, {
+              [attribute]: changedValue,
+            });
+          }
         } else if (type === "Conduit") {
           changedProperties.value.links.set(type + "." + name, {
             [attribute]: changedValue,
           });
         } else if (type === "Junction" || type === "storageunit") {
-          changedProperties.value.nodes.set(type + "." + name, {
-            [attribute]: changedValue,
-          });
-        } else if (type === "Imperviousness") {
-          changedProperties.value.imperviousness.set(
-            "Imperviousness" + "." + name,
-            { [attribute]: changedValue }
-          );
+          if (attribute === "current_depth") {
+            changedProperties.value.nodes.set(type + "." + name, {
+              [attribute]: changedValue,
+            });
+          } else if (attribute === "current_outlet") {
+            changedProperties.value.nextNodes.set(type + "." + name, {
+              [attribute]: changedValue,
+            });
+          }
         }
       });
   };
@@ -289,18 +316,20 @@ export const useModifyData = defineStore("modifyData", () => {
   const clearChangedProperties = () => {
     changedProperties.value = {
       subs: new Map(),
+      imperviousness: new Map(),
       links: new Map(),
       nodes: new Map(),
-      imperviousness: new Map(),
+      nextNodes: new Map(),
     };
   };
 
   const hasChangedProperty = () => {
     return (
       changedProperties.value.subs.size > 0 ||
+      changedProperties.value.imperviousness.size > 0 ||
       changedProperties.value.links.size > 0 ||
       changedProperties.value.nodes.size > 0 ||
-      changedProperties.value.imperviousness.size > 0
+      changedProperties.value.nextNodes.size > 0
     );
   };
 
@@ -316,6 +345,22 @@ export const useModifyData = defineStore("modifyData", () => {
         data.value.type + "." + data.value.name,
         { current_depth: data.value.current_depth as number }
       );
+    } else {
+      //没变化
+      return;
+    }
+  };
+  const updateNodeNext = () => {
+    // 属性恢复了 从列表中移除
+    if (data.value.current_outlet == data.value.initial_outlet) {
+      changedProperties.value.nextNodes.delete(
+        data.value.type + "." + data.value.name
+      );
+    } else if (data.value.current_outlet != data.value.initial_outlet) {
+      //属性修改了 加到列表中
+      changedProperties.value.nextNodes.set("Junction." + data.value.name, {
+        current_outlet: data.value.current_outlet as string,
+      });
     } else {
       //没变化
       return;
@@ -368,7 +413,7 @@ export const useModifyData = defineStore("modifyData", () => {
     ) {
       //属性修改了 加到列表中
       changedProperties.value.imperviousness.set(
-        "Imperviousness" + "." + data.value.name,
+        "Subcatchment" + "." + data.value.name,
         { current_imperviousness: data.value.current_imperviousness as string }
       );
     } else {
@@ -393,6 +438,18 @@ export const useModifyData = defineStore("modifyData", () => {
       for (const [key, value] of changedProperties.value.nodes) {
         const [type, name] = key.split(".");
         // simulateData.targetObject.nodes.push(name);
+        for (const [attribute, changedValue] of Object.entries(value)) {
+          simulateData.changedInf.push([
+            type,
+            name,
+            attribute,
+            changedValue as string | number,
+          ]);
+        }
+      }
+      for (const [key, value] of changedProperties.value.nextNodes) {
+        const [type, name] = key.split(".");
+        // simulateData.targetObject.nextNodes.push(name);
         for (const [attribute, changedValue] of Object.entries(value)) {
           simulateData.changedInf.push([
             type,
@@ -454,8 +511,6 @@ export const useModifyData = defineStore("modifyData", () => {
           },
         }
       );
-      // useGeoData().setSimulateResponseData(response.data);
-      // console.log(response.data);
       // 设置新增的方案
       useSolutionData().updateLastSolution(response.data.risk_results);
       useEventData().addEvenetsData(
@@ -485,6 +540,7 @@ export const useModifyData = defineStore("modifyData", () => {
     initChangedProperties,
     clearChangedProperties,
     updateNodeDepth,
+    updateNodeNext,
     updateLinkWidth,
     updateSubOutlet,
     updateSubImperviousness,
@@ -663,8 +719,167 @@ export const useSolutionData = defineStore("soulutionData", () => {
     sortIndex.value = null;
   };
 
+  const setInitialProperties = (
+    oldChangedProperties: [string, string, string, string | number][]
+  ) => {
+    oldChangedProperties.forEach(([type, name, attribute, value]) => {
+      if (type === "Junction" || type === "storageunit") {
+        if (attribute === "current_depth") {
+          const nodeIdx = useGeoData().name2IndexMap.nodes.get(name);
+          if (nodeIdx != undefined) {
+            const node = useGeoData().data.topology.nodes.features[nodeIdx];
+            node.properties.current_depth = node.properties.initial_depth;
+          }
+        } else if (attribute === "current_outlet") {
+          const fromNode = name;
+          const linkName = useGeoData().name2IndexMap.node2Link.get(fromNode);
+          const linkIdx = useGeoData().name2IndexMap.links.get(linkName);
+
+          if (linkIdx != undefined) {
+            // 还原link的to_node和坐标
+            const link = useGeoData().data.topology.links.features[linkIdx];
+            link.properties.to_node = link.properties.initial_to_node;
+            const toNode = useGeoData().data.topology.nodes.features.find(
+              (node) => node.properties?.name === link.properties.to_node
+            );
+            link.geometry.coordinates[1] = toNode.geometry.coordinates;
+
+            // 还原arrow的to_node和坐标
+            const arrow = useGeoData().data.arrows.features[linkIdx];
+            arrow.properties.to_node = arrow.properties.initial_to_node;
+            arrow.geometry.coordinates = arrow.geometry.initial_coordinates;
+          }
+        }
+      } else if (type === "Conduit") {
+        const linkIdx = useGeoData().name2IndexMap.links.get(name);
+        if (linkIdx != undefined) {
+          const link = useGeoData().data.topology.links.features[linkIdx];
+          link.properties.current_width = link.properties.initial_width;
+        }
+      } else if (type === "Subcatchment") {
+        if (attribute === "current_outlet") {
+          const subIdx = useGeoData().name2IndexMap.subcatchments.get(name);
+          if (subIdx != undefined) {
+            const sub =
+              useGeoData().data.topology.subcatchments.features[subIdx];
+            sub.properties.current_outlet = sub.properties.initial_outlet;
+
+            const ditchIdx = useGeoData().name2IndexMap.ditches.get(name);
+            if (ditchIdx != undefined) {
+              const ditch =
+                useGeoData().data.topology.ditches.features[ditchIdx];
+              ditch.properties.to_node = sub.properties.initial_outlet;
+
+              const outletIdx = useGeoData().name2IndexMap.nodes.get(
+                sub.properties.initial_outlet
+              );
+              const outlet =
+                useGeoData().data.topology.nodes.features[outletIdx];
+              ditch.geometry.coordinates[1] = outlet.geometry.coordinates;
+            }
+          }
+        } else if (attribute === "current_imperviousness") {
+          const subIdx = useGeoData().name2IndexMap.subcatchments.get(name);
+          if (subIdx != undefined) {
+            const sub =
+              useGeoData().data.topology.subcatchments.features[subIdx];
+            sub.properties.current_imperviousness =
+              sub.properties.initial_imperviousness;
+          }
+        }
+      }
+    });
+  };
+
+  const setCurrentProperties = (
+    currentChangedProperties: [string, string, string, string | number][]
+  ) => {
+    currentChangedProperties.forEach(([type, name, attribute, value]) => {
+      if (type === "Junction" || type === "storageunit") {
+        if (attribute === "current_depth") {
+          const nodeIdx = useGeoData().name2IndexMap.nodes.get(name);
+          if (nodeIdx != undefined) {
+            const node = useGeoData().data.topology.nodes.features[nodeIdx];
+            node.properties[attribute] = value;
+          }
+        } else if (attribute === "current_outlet") {
+          // 获取link的下标
+          const fromNodeIdx = useGeoData().name2IndexMap.nodes.get(
+            name as string
+          );
+          const toNodeIdx = useGeoData().name2IndexMap.nodes.get(
+            value as string
+          );
+          const fromNode =
+            useGeoData().data.topology.nodes.features[fromNodeIdx];
+          const toNode = useGeoData().data.topology.nodes.features[toNodeIdx];
+          const linkName = useGeoData().name2IndexMap.node2Link.get(name);
+          const linkIdx = useGeoData().name2IndexMap.links.get(linkName);
+
+          if (linkIdx != undefined) {
+            // 修改link的to_node和坐标
+            const link = useGeoData().data.topology.links.features[linkIdx];
+            link.properties.to_node = value;
+            link.geometry.coordinates[1] = toNode.geometry.coordinates;
+
+            // 修改arrow的to_node和坐标
+            const arrow = useGeoData().data.arrows.features[linkIdx];
+            arrow.properties.to_node = value;
+
+            const point1 = fromNode.geometry.coordinates;
+            const point2 = toNode.geometry.coordinates;
+            const x_diff = (point2[0] - point1[0]) / 3;
+            const y_diff = (point2[1] - point1[1]) / 3;
+            const arrowNode1 = [point1[0] + x_diff, point1[1] + y_diff];
+            const arrowNode2 = [point2[0] - x_diff, point2[1] - y_diff];
+
+            arrow.geometry.coordinates = [arrowNode1, arrowNode2];
+          }
+        }
+      } else if (type === "Conduit") {
+        const linkIdx = useGeoData().name2IndexMap.links.get(name);
+        if (linkIdx != undefined) {
+          const link = useGeoData().data.topology.links.features[linkIdx];
+          link.properties[attribute] = value;
+        }
+      } else if (type === "Subcatchment") {
+        if (attribute === "current_outlet") {
+          const subIdx = useGeoData().name2IndexMap.subcatchments.get(name);
+          if (subIdx != undefined) {
+            const sub =
+              useGeoData().data.topology.subcatchments.features[subIdx];
+            sub.properties[attribute] = value;
+
+            const ditchIdx = useGeoData().name2IndexMap.ditches.get(name);
+            if (ditchIdx != undefined) {
+              const ditch =
+                useGeoData().data.topology.ditches.features[ditchIdx];
+              ditch.properties.to_node = value;
+
+              const outletIdx = useGeoData().name2IndexMap.nodes.get(value);
+              const outlet =
+                useGeoData().data.topology.nodes.features[outletIdx];
+              ditch.geometry.coordinates[1] = outlet.geometry.coordinates;
+            }
+          }
+        } else if (attribute === "current_imperviousness") {
+          const subIdx = useGeoData().name2IndexMap.subcatchments.get(name);
+          if (subIdx != undefined) {
+            const sub =
+              useGeoData().data.topology.subcatchments.features[subIdx];
+            sub.properties[attribute] = value;
+          }
+        }
+      }
+    });
+  };
+
   // 设置当前方案的修改参数
-  const setCurrentSolutionProperties = (oldIdx: number, newIdx: number) => {
+  const setCurrentSolutionProperties = async (
+    oldIdx: number,
+    newIdx: number,
+    isMouseCancelHover: boolean = false
+  ) => {
     const oldChangedProperties =
       solutionChangedProperties.value[useEventData().activeEventName as string][
         oldIdx
@@ -674,133 +889,19 @@ export const useSolutionData = defineStore("soulutionData", () => {
         newIdx
       ]; // 现在参数
 
-    oldChangedProperties.forEach(([type, name, attribute, value]) => {
-      if (type === "Junction" || type === "storageunit") {
-        const nodeIdx = useGeoData().name2IndexMap.nodes.get(name);
-        if (nodeIdx != undefined) {
-          const node = useGeoData().data.topology.nodes.features[nodeIdx];
-          node.properties.current_depth = node.properties.initial_depth;
-        }
-      } else if (type === "Conduit") {
-        const linkIdx = useGeoData().name2IndexMap.links.get(name);
-        if (linkIdx != undefined) {
-          const link = useGeoData().data.topology.links.features[linkIdx];
-          link.properties.current_width = link.properties.initial_width;
-        }
-      } else if (type === "Subcatchment") {
-        const subIdx = useGeoData().name2IndexMap.subcatchments.get(name);
-        if (subIdx != undefined) {
-          const sub = useGeoData().data.topology.subcatchments.features[subIdx];
-          sub.properties.current_outlet = sub.properties.initial_outlet;
-
-          const ditchIdx = useGeoData().name2IndexMap.ditches.get(name);
-          if (ditchIdx != undefined) {
-            const ditch = useGeoData().data.topology.ditches.features[ditchIdx];
-            ditch.properties.to_node = sub.properties.initial_outlet;
-
-            const outletIdx = useGeoData().name2IndexMap.nodes.get(
-              sub.properties.initial_outlet
-            );
-            const outlet = useGeoData().data.topology.nodes.features[outletIdx];
-            ditch.geometry.coordinates[1] = outlet.geometry.coordinates;
-          }
-        }
-      } else if (type === "Imperviousness") {
-        const subIdx = useGeoData().name2IndexMap.subcatchments.get(name);
-        if (subIdx != undefined) {
-          const sub = useGeoData().data.topology.subcatchments.features[subIdx];
-          sub.properties.current_imperviousness =
-            sub.properties.initial_imperviousness;
-        }
-      }
-    });
-    currentChangedProperties.forEach(([type, name, attribute, value]) => {
-      if (type === "Junction" || type === "storageunit") {
-        const nodeIdx = useGeoData().name2IndexMap.nodes.get(name);
-        if (nodeIdx != undefined) {
-          const node = useGeoData().data.topology.nodes.features[nodeIdx];
-          node.properties[attribute] = value;
-        }
-      } else if (type === "Conduit") {
-        const linkIdx = useGeoData().name2IndexMap.links.get(name);
-        if (linkIdx != undefined) {
-          const link = useGeoData().data.topology.links.features[linkIdx];
-          link.properties[attribute] = value;
-        }
-      } else if (type === "Subcatchment") {
-        const subIdx = useGeoData().name2IndexMap.subcatchments.get(name);
-        if (subIdx != undefined) {
-          const sub = useGeoData().data.topology.subcatchments.features[subIdx];
-          sub.properties[attribute] = value;
-
-          const ditchIdx = useGeoData().name2IndexMap.ditches.get(name);
-          if (ditchIdx != undefined) {
-            const ditch = useGeoData().data.topology.ditches.features[ditchIdx];
-            ditch.properties.to_node = value;
-
-            const outletIdx = useGeoData().name2IndexMap.nodes.get(value);
-            const outlet = useGeoData().data.topology.nodes.features[outletIdx];
-            ditch.geometry.coordinates[1] = outlet.geometry.coordinates;
-          }
-        }
-      } else if (type === "Imperviousness") {
-        const subIdx = useGeoData().name2IndexMap.subcatchments.get(name);
-        if (subIdx != undefined) {
-          const sub = useGeoData().data.topology.subcatchments.features[subIdx];
-          sub.properties[attribute] = value;
-        }
-      }
-    });
-
-    // oldChangedProperties.forEach(([type, name, attribute, value]) => {
-    //   if (type === "Junction" || type === "storageunit") {
-    //     const node = useGeoData().data.topology.nodes.features.find((node) => node.properties?.name === name)
-    //     if (node) {
-    //       node.properties.current_depth = node.properties.initial_depth
-    //     }
-    //   } else if (type === "Conduit") {
-    //     const link = useGeoData().data.topology.links.features.find((link) => link.properties?.name === name)
-    //     if (link) {
-    //       link.properties.current_width = link.properties.initial_width
-    //     }
-    //   } else if (type === "Subcatchment") {
-    //     const sub = useGeoData().data.topology.subcatchments.features.find((sub) => sub.properties?.name === name)
-    //     if (sub) {
-    //       sub.properties.current_outlet = sub.properties.initial_outlet
-    //     }
-    //   }
-    // })
-
-    // currentChangedProperties.forEach(([type, name, attribute, value]) => {
-    //   if (type === "Junction" || type === "storageunit") {
-    //     const node = useGeoData().data.topology.nodes.features.find((node) => node.properties?.name === name)
-    //     if (node) {
-    //       node.properties[attribute] = value
-    //     }
-    //   } else if (type === "Conduit") {
-    //     const link = useGeoData().data.topology.links.features.find((link) => link.properties?.name === name)
-    //     if (link) {
-    //       link.properties[attribute] = value
-    //     }
-    //   } else if (type === "Subcatchment") {
-    //     const sub = useGeoData().data.topology.subcatchments.features.find((sub) => sub.properties?.name === name)
-    //     if (sub) {
-    //       sub.properties[attribute] = value
-    //     }
-    //   }
-    // })
+    await setInitialProperties(oldChangedProperties); // 还原初始参数
+    await setCurrentProperties(currentChangedProperties); // 设置当前参数
   };
   // 设置当前索引
-  const setSolutionIdx = (newIdx: number) => {
+  const setSolutionIdx = async (newIdx: number) => {
     const oldIdx = solutionIdx.value;
     if (newIdx === oldIdx) {
       return;
     }
-
-    onSolutionCancelHover(newIdx);
+    await onSolutionCancelHover(newIdx);
 
     solutionIdx.value = newIdx;
-    setCurrentSolutionProperties(oldIdx, newIdx); // 设置当前方案的修改参数
+    await setCurrentSolutionProperties(oldIdx, newIdx); // 设置当前方案的修改参数
     useModifyData().initChangedProperties(); // 初始化修改参数
 
     useModeData().changeMode("Observer"); // 回到观察者模式
@@ -808,9 +909,9 @@ export const useSolutionData = defineStore("soulutionData", () => {
 
     refreshKey.value++;
   };
-  const setSolutionIdxWithOldIdx = (newIdx: number, oldIdx: number) => {
+  const setSolutionIdxWithOldIdx = async (newIdx: number, oldIdx: number) => {
     solutionIdx.value = newIdx;
-    setCurrentSolutionProperties(oldIdx, newIdx); // 设置当前方案的修改参数
+    await setCurrentSolutionProperties(oldIdx, newIdx); // 设置当前方案的修改参数
     useModifyData().initChangedProperties(); // 初始化修改参数
 
     refreshKey.value++;
@@ -826,6 +927,13 @@ export const useSolutionData = defineStore("soulutionData", () => {
     return solutionChangedProperties.value[
       useEventData().activeEventName as string
     ][solutionIdx.value];
+  };
+
+  // 获取指定方案的修改参数
+  const getSolutionChangedPropertiesByIdx = (index: number) => {
+    return solutionChangedProperties.value[
+      useEventData().activeEventName as string
+    ][index];
   };
 
   // 获取当前方案的风险值
@@ -873,6 +981,7 @@ export const useSolutionData = defineStore("soulutionData", () => {
     solutionLinks.value[solutionIdx.value].push(
       currentEventSoulutionData.length - 1
     );
+    refreshKey.value++;
   };
 
   // 更新最后模拟的方案数据，从后端获取模拟数据后调用
@@ -892,12 +1001,12 @@ export const useSolutionData = defineStore("soulutionData", () => {
     newSolution: simulateResponse[],
     simulateData: [string, string, string, string | number][]
   ) => {
+    // console.log(newSolution, simulateData);
     const currentEventSoulutionData = getCurrentEventSolutionData(); // 获取当前事件对应方案
     currentEventSoulutionData.push(newSolution); // 添加方案
     solutionChangedProperties.value[
       useEventData().activeEventName as string
     ].push(simulateData); // 存储该方案修改的参数
-    // setSolutionIdx(currentEventSoulutionData.length - 1);// 设置当前方案索引+1
     setSolutionIdxWithOldIdx(
       solutionIdx.value,
       currentEventSoulutionData.length - 1
@@ -915,7 +1024,6 @@ export const useSolutionData = defineStore("soulutionData", () => {
     if (index === 0) {
       return;
     }
-    // console.log(`output->index,solutionLinks`, index, solutionLinks.value);
     if (mouseHoverIndex.value !== -1) {
       onSolutionCancelHover(mouseHoverIndex.value);
     }
@@ -957,11 +1065,6 @@ export const useSolutionData = defineStore("soulutionData", () => {
         return currentSolution.subs[name];
       }
     }
-    // else if (type === "green_coverage") {
-    //   if (currentSolution.imperviousness[name] != undefined) {
-    //     return currentSolution.imperviousness[name];
-    //   }
-    // }
     return 0;
   };
 
@@ -970,33 +1073,21 @@ export const useSolutionData = defineStore("soulutionData", () => {
     if (hoverIdx === mouseHoverIndex.value) {
       return;
     }
-    // if (hoverIdx === solutionIdx.value) {
-    //   return
-    // }
-    // console.log('onSolutionHover', hoverIdx)
 
     setCurrentSolutionProperties(solutionIdx.value, hoverIdx); // 设置悬浮方案的修改参数
 
     isMouseHover.value = true;
     mouseHoverIndex.value = hoverIdx;
-    // mouseHoverOldMode.value = useModeData().mode.value;
-    // useModeData().changeMode("Modify");
 
     refreshKey.value++;
   };
 
   // 鼠标取消悬浮在方案上
-  const onSolutionCancelHover = (hoverIdx: number) => {
-    // if (hoverIdx === solutionIdx.value) {
-    //   return
-    // }
-    // console.log('onSolutionCancelHover', hoverIdx)
-
-    setCurrentSolutionProperties(hoverIdx, solutionIdx.value); // 设置当前方案的修改参数
+  const onSolutionCancelHover = async (hoverIdx: number) => {
+    await setCurrentSolutionProperties(hoverIdx, solutionIdx.value, true); // 设置当前方案的修改参数
 
     isMouseHover.value = false;
     mouseHoverIndex.value = -1;
-    // useModeData().changeMode(mouseHoverOldMode.value);
 
     refreshKey.value++;
   };
@@ -1012,8 +1103,11 @@ export const useSolutionData = defineStore("soulutionData", () => {
     solutionLinks,
     init,
     setSolutionIdx,
+    setInitialProperties,
+    setCurrentProperties,
     getCurrentEventSolutionData,
     getSolutionChangedProperties,
+    getSolutionChangedPropertiesByIdx,
     getRiskValueData,
     newSolution,
     updateLastSolution,

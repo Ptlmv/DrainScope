@@ -220,6 +220,8 @@ def getItems(changedInfo):
             links.append(link["properties"]["name"])
         for sub in data["subcatchments"]["features"]:
             subs.append(sub["properties"]["name"])
+    
+    # print(len(nodes), len(links), len(subs))
 
     for item in changedInfo:
         if item[0] == "Junction":
@@ -229,6 +231,7 @@ def getItems(changedInfo):
                 addedLinkName = f"{item[1]}_{item[3]}"
                 links.append(addedLinkName)
 
+    # print(len(nodes), len(links), len(subs))
     return nodes, links, subs
 
 def optimize_eventData(eventData, eventName, changedInfo): 
@@ -319,7 +322,7 @@ def getRiskValue(event_data, changedInfo):
 
     # 根据changedInfo修改outlet以及depth
     for item in changedInfo:
-        if item[0] == "Subcatchment":
+        if item[0] == "Subcatchment" and item[2] == "current_outlet":
             topology_data["subcatchments"][item[1]]["outlet"] = item[3]
         if item[0] == "Conduit":
             topology_data["links"][item[1]]["width"] = item[3]

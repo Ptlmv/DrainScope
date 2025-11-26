@@ -4341,7 +4341,7 @@ G60F380_G60F360_l1 CUSTOM       0.9              O-shaped   0          0        
 G60F60Y_G60O071_l1 CUSTOM       0.7875           O-shaped   0          0          1                    
 G60F60Y_G60O220_l1 CIRCULAR     0.3              0          0          0          1                    
 G60F61Y_G60F390_l1 CUSTOM       0.9              O-shaped   0          0          1                    
-G60K009_G60R304_l1 CIRCULAR 0.21 0 0 0 1
+G60K009_G60R304_l1 CIRCULAR     0.191            0          0          0          1                    
 G60K200_G60K210_l1 CIRCULAR     1.0              0          0          0          1                    
 G60K210_G60K220_l1 CIRCULAR     1.0              0          0          0          1                    
 G60K300_G60OU01_l1 CIRCULAR     0.5              0          0          0          1                    
@@ -4369,7 +4369,7 @@ G60R294_G60R293_l1 CIRCULAR     0.25             0          0          0        
 G60R295_G60R294_l1 CIRCULAR     0.25             0          0          0          1                    
 G60R296_G60R295_l1 CIRCULAR     0.25             0          0          0          1                    
 G60R302_G60R301_l1 CIRCULAR     0.18             0          0          0          1                    
-G60R303_G60R302_l1 CIRCULAR 0.26 0 0 0 1
+G60R303_G60R302_l1 CIRCULAR     0.18             0          0          0          1                    
 G60R304_G60R303_l1 CIRCULAR 0.21 0 0 0 1
 G60R307_G60R306_l1 CIRCULAR     0.19             0          0          0          1                    
 G60R308_G60K309_l1 CIRCULAR     0.191            0          0          0          1                    

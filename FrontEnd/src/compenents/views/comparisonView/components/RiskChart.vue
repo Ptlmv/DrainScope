@@ -9,7 +9,7 @@
       <p class="loading-chart-text">Simulation in progress...</p>
     </div>
     <!-- 删除按钮 -->
-    <div v-if="index !== 0" class="delete-btn" @click.stop="solutionData.deleteSolution(index)">
+    <div v-if="index !== 0 && !solutionData.isSimulating" class="delete-btn" @click.stop="solutionData.deleteSolution(index)">
       <i class="iconfont icon-cuocha_kuai"></i>
     </div>
   </div>

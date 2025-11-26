@@ -1,4 +1,4 @@
-export { }; // 确保这是一个模块
+export {}; // 确保这是一个模块
 
 declare global {
   interface GeoDataType {
@@ -14,7 +14,7 @@ declare global {
       nodes: string[];
       links: string[];
       sources: string[];
-    }> { }
+    }> {}
 
   interface TopologyDataType {
     nodes: {
@@ -42,7 +42,6 @@ declare global {
       };
     };
   }
-
 
   interface EventDataType {
     begin_end: string[];
@@ -76,35 +75,6 @@ declare global {
     };
   }
 
-  // interface TraceResultType {
-  //   nodes: {
-  //     [key: string]: {
-  //       depth?: number;
-  //       per_depth?: number;
-  //       per_total_inflow: number;
-  //       per_total_outflow: number;
-  //       lon_lat: number[];
-  //     };
-  //   };
-  //   links: {
-  //     [key: string]: {
-  //       depth?: number;
-  //       per_depth?: number;
-  //       flow: number;
-  //       per_inflow: number;
-  //       per_outflow: number;
-  //       lon_lat: number[][];
-  //     };
-  //   };
-  //   subcatchments: {
-  //     [key: string]: {
-  //       outlet: string;
-  //       runoff: number;
-  //       per_inflow: number;
-  //       lon_lat: number[];
-  //     };
-  //   };
-  // }
   interface TraceResultType {
     nodes: {
       [key: string]: {

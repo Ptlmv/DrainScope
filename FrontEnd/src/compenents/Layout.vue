@@ -8,10 +8,10 @@
         <!-- 地图视图 -->
         <MapView class="map-view" />
         <!-- 事件视图 -->
-        <EventsView class="event-info-view" />
+        <AnalysisView class="event-info-view" />
       </div>
       <!-- 方案视图 -->
-      <SolutionsView />
+      <ComparisonView />
     </div>
   </div>
   <!-- 修改属性卡片组件 -->
@@ -21,9 +21,9 @@
 <script setup lang="ts">
 import MenuView from './views/menuView/MenuView.vue'
 import MapView from './views/mapView/MapView.vue'
-import EventsView from './views/eventView/EventView.vue';
-import SolutionsView from './views/solutionsView/SolutionsView.vue';
-import ModifyCard from './ModifyCard.vue';
+import AnalysisView from './views/analysisView/AnalysisView.vue';
+import ComparisonView from './views/comparisonView/ComparisonView.vue';
+import ModifyCard from './views/mapView/ModifyCard.vue';
 
 </script>
 

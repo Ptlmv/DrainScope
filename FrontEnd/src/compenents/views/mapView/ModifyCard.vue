@@ -1,6 +1,6 @@
 <!-- 修改属性卡片 -->
 <template>
-  <div v-if="modifyData.data && modifyData.type !== 'subcatchments'" class="modify-card-conatiner"
+  <div v-if="modifyData.data && modifyData.type !== 'subcatchments' && modifyData.type !== 'node_next'" class="modify-card-conatiner"
     :style="{ left: `${modifyData.clickX}px`, top: `${modifyData.clickY}px` }">
     <div class="modify-card-header" @mousedown="startDrag($event)" @mousemove="onDrag($event)" @mouseup="stopDrag"
       @mouseleave="stopDrag">
@@ -13,7 +13,7 @@
       </div>
     </div>
     <div class="modify-card-body">
-      <!-- node -->
+      <!-- node depth -->
       <div
         v-if="modifyData.type === 'node' && (modifyData.data.type === 'Junction' || modifyData.data.type === 'StorageUnit')">
         <table border="1">
@@ -29,6 +29,27 @@
               </td>
               <td>
                 <input type="number" v-model="modifyData.data.current_depth" step="0.001" />
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <!-- node nextNode -->
+      <!-- 不显示修改框 -->
+      <div
+        v-if="modifyData.type === 'node_next' && (modifyData.data.type === 'Junction' || modifyData.data.type === 'StorageUnit')">
+        <table border="1">
+          <tbody>
+            <!-- <tr>
+              <td>Initial outlet</td>
+              <td>
+                <input type="text" v-model="modifyData.data.initial_outlet" readonly />
+              </td>
+            </tr> -->
+            <tr>
+              <td>NextNode [{{ modifyData.data.initial_outlet }}]</td>
+              <td>
+                <input type="text" v-model="modifyData.data.current_outlet" readonly />
               </td>
             </tr>
           </tbody>
@@ -55,6 +76,7 @@
         </table>
       </div>
       <!-- subcatchments -->
+      <!-- 不显示修改框 -->
       <div v-else-if="modifyData.type === 'subcatchments'">
         <table border="1">
           <tbody>
@@ -155,12 +177,14 @@ const clickClose = () => {
   // 保存修改
   if (modifyData.type === 'subcatchments') {
     modifyData.updateSubOutlet()
+  } else if (modifyData.type === 'imperviousness') {
+    modifyData.updateSubImperviousness()
   } else if (modifyData.type === 'link') {
     modifyData.updateLinkWidth()
   } else if (modifyData.type === 'node') {
     modifyData.updateNodeDepth()
-  } else if (modifyData.type === 'imperviousness') {
-    modifyData.updateSubImperviousness()
+  }else if (modifyData.type === 'node_next') {
+    modifyData.updateNodeNext()
   }
   modifyData.clearData()
 }

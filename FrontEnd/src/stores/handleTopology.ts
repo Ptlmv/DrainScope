@@ -29,15 +29,6 @@ export const useTopologyData = defineStore("topologyData", () => {
   // 简单的拓朴结构数据，从后端获取topology_mini_pro.json
   const topologyData = ref<TopologyDataType | null>(null);
   const setTopologyData = (newData: TopologyDataType) => {
-    // // 将坐标系由EPSG:4326转为EPSG:3857
-    // for (const key in newData.nodes) {
-    //   const node = newData.nodes[key];
-    //   node.lon_lat = lonLat2Mercator(node.lon_lat);
-    // }
-    // for (const key in newData.subcatchments) {
-    //   const sub = newData.subcatchments[key];
-    //   sub.lon_lat = lonLat2Mercator(sub.lon_lat);
-    // }
     topologyData.value = newData;
   };
 
@@ -50,6 +41,9 @@ export const useTopologyData = defineStore("topologyData", () => {
   };
 
   const flow_benchmark = 0.125;
+
+  // 为了确保流畅的交互并避免不必要的后端往返，traceUpDownSteam是对关键子系统提取规则的重新实现。
+  // 这纯粹是为了提升交互性而进行的工程优化，并不改变算法逻辑。
   const traceUpDownSteam = (targetNode: string, eventName: string) => {
     if (!topologyData.value) return null;
 
@@ -86,7 +80,6 @@ export const useTopologyData = defineStore("topologyData", () => {
           flow += eventData.links[link].flow.value[timeIdx];
         }
         flow /= riskTimeIdxs.length;
-        // console.log(link, flow);
         const nextNode = links[link].to_node;
 
         if (!(nextNode in depths) && flow < 0) {
@@ -106,9 +99,6 @@ export const useTopologyData = defineStore("topologyData", () => {
 
     const queue: string[] = [deepestNodes[0]];
 
-    // let nodeNum = 0;
-    // let subNum = 0;
-    // let linkNum = 0;
     let arrive_targetNode = false;
     // 遍历上游的节点和管道以及子汇水区: (逻辑是只取上游直连targetNode的管道与节点，其他先不管)
     while (queue.length > 0) {
@@ -332,7 +322,6 @@ export const useTopologyData = defineStore("topologyData", () => {
 
     isGetResults.value = true;
     resultsKey.value++;
-    // console.log(results);
 
     setMinMaxLonLat();
   };

@@ -384,8 +384,6 @@ const renderSankey = () => {
     currentMinX = d.x0
   })
 
-  // console.log(nodes);
-  // console.log(links);
 
   // 定义桑基图连线
   const sankeyLink = (d: any) => {

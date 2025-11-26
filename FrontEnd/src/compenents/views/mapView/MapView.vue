@@ -39,7 +39,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, watch, computed } from 'vue'
+import { onMounted, ref, watch, computed, render } from 'vue'
 import { useGeoData, useEventData, useModeData, useModifyData, useMapLocationData, useMapHighlightData, useSelectedRegionData, useSolutionData } from '@/stores/dataStore'
 import { useTopologyData } from '@/stores/handleTopology'
 import L from 'leaflet'
@@ -129,6 +129,7 @@ const linksLayer = ref<L.GeoJSON | null>(null)
 const subsLayer = ref<L.GeoJSON | null>(null)
 const arrowsLayer = ref<L.GeoJSON | null>(null)
 const renameLablesLayer = ref<L.LayerGroup | null>(null)
+const modifyTooltipsLayer = ref<L.LayerGroup | null>(null)
 
 // 地图缩放数据
 const lastZoomLevel = ref<number>(14)
@@ -143,9 +144,9 @@ let subTotalColorScale = d3.scaleLog<string>()
 let subEventColorScale = d3.scaleLog<string>()
 let subHighlightTotalColorScale = d3.scaleLog<string>()
 let subHighlightEventColorScale = d3.scaleLog<string>()
-
-// 记录所有改变的原始节点
-const changedInitNodes = ref<Set<string>>(new Set())
+// 节点半径参数映射
+let riskValueRadiusFactorTotalScale = d3.scaleLog<number>()
+let riskValueRadiusFactorEventScale = d3.scaleLog<number>()
 
 // 节点样式
 const pointStyle = (feature: GeoJSON.Feature, isHighLight: boolean, isInitialOutlet: boolean = false) => {
@@ -158,6 +159,16 @@ const pointStyle = (feature: GeoJSON.Feature, isHighLight: boolean, isInitialOut
             : (modeData.observerStyle == "total"
                 ? nodeTotalColorScale(riskValue)
                 : nodeEventColorScale(riskValue))
+        // zoom小于等于14时，需要根据风险值调整半径大小
+        let radiusFactor = 1
+        if (map.value.getZoom() <= 15) {
+            if (modeData.observerStyle == "total") {
+                radiusFactor = riskValue <= 30 ? 0.3 : riskValueRadiusFactorTotalScale(riskValue)
+            } else {
+                radiusFactor = riskValue <= 0.05 ? 0.3 : riskValueRadiusFactorEventScale(riskValue)
+            }
+
+        }
         let borderColor = ' gray'
         if (isInitialOutlet || feature.properties!.name === eventData.selectedNodeName) {
             borderColor = '#00868B'
@@ -165,13 +176,10 @@ const pointStyle = (feature: GeoJSON.Feature, isHighLight: boolean, isInitialOut
             if (feature.properties.initial_depth != feature.properties.current_depth) {// 且与初始值不同
                 borderColor = 'red'
             }
-            else if (changedInitNodes.value.has(feature.properties.name)) {
-                borderColor = '#00868B'
-            }
         }
         // 样式为圆点
         return {
-            radius: (feature.properties!.name === eventData.selectedNodeName ? 1.8 : 1) * (isHighLight ? 8 : 5) * zoomFactor.value,
+            radius: radiusFactor * (feature.properties!.name === eventData.selectedNodeName ? 1.8 : 1) * (isHighLight ? 8 : 5) * zoomFactor.value,
             fillColor: riskColor,  //填充颜色
             color: borderColor,  //边框颜色
             weight: (isHighLight ? 3 : 2) * zoomFactor.value,  //边框宽度
@@ -195,6 +203,11 @@ const pointStyle = (feature: GeoJSON.Feature, isHighLight: boolean, isInitialOut
 // 连线样式
 const lineStyle = (feature: GeoJSON.Feature, isHighLight: boolean) => {
     if (feature.properties?.type === "Conduit") {
+        let isChanged = false
+        if (feature.properties?.initial_to_node && feature.properties?.initial_to_node != feature.properties?.to_node) {
+            isChanged = true
+        }
+
         const riskValue =
             solutionData.solutionIdx > 0 && modeData.observerStyle !== "total"
                 ? solutionData.getRiskValue(feature.properties.name, "link")
@@ -205,7 +218,7 @@ const lineStyle = (feature: GeoJSON.Feature, isHighLight: boolean) => {
                 : lineEventColorScale(riskValue))
         return {
             color: ((modeData.mode === "Modify" || solutionData.isMouseHover) &&
-                feature.properties.initial_width != feature.properties.current_width)
+                (feature.properties.initial_width != feature.properties.current_width || isChanged))
                 ? 'red' : riskColor,
             weight: (isHighLight ? 8 : 5) * zoomFactor.value,
             opacity: 0.8,
@@ -222,8 +235,12 @@ const lineStyle = (feature: GeoJSON.Feature, isHighLight: boolean) => {
 }
 
 const ditchStyle = (feature: GeoJSON.Feature, isHighLight: boolean) => {
+    let isChanged = false
+    if (feature.properties?.initial_to_node && feature.properties?.initial_to_node != feature.properties?.to_node) {
+        isChanged = true
+    }
     return {
-        color: "gray",
+        color: ((modeData.mode === "Modify" || solutionData.isMouseHover) && isChanged) ? "red" : "gray",// 是修改了子汇水区出口的连线显示为红色
         // weight: (isHighLight ? 8 : 5) * zoomFactor.value,
         weight: (isHighLight ? 4 : 2.5) * zoomFactor.value,
         opacity: (isHighLight ? 1 : 0.6),
@@ -268,13 +285,6 @@ const polygonStyle = (feature: GeoJSON.Feature, isHighLight: boolean) => {
             solutionData.solutionIdx > 0 && modeData.observerStyle !== "total"
                 ? solutionData.getRiskValue(feature.properties.name, "subcatchment")
                 : feature.properties?.riskDuration[modeData.observerStyle]
-
-        // 记录所有改变的原始子汇水区出口节点
-        if (feature.properties?.initial_outlet != feature.properties?.current_outlet) {
-            changedInitNodes.value.add(feature.properties.initial_outlet)
-        } else if (modeData.mode === "Modify" && changedInitNodes.value.has(feature.properties.initial_outlet)) {
-            changedInitNodes.value.delete(feature.properties.initial_outlet)
-        }
     }
 
     if (isHighLight) {
@@ -284,8 +294,7 @@ const polygonStyle = (feature: GeoJSON.Feature, isHighLight: boolean) => {
                 : subHighlightEventColorScale(riskValue))
         return {
             color: (modeData.mode === "Modify" || solutionData.isMouseHover) &&
-                ((feature.properties?.initial_outlet != feature.properties?.current_outlet) || // 节点不同
-                    (feature.properties?.initial_imperviousness != feature.properties?.current_imperviousness)) // 绿地覆盖率不同
+                (feature.properties?.initial_imperviousness != feature.properties?.current_imperviousness) // 绿地覆盖率不同
                 ? 'red' : 'gray',      // 边框颜色
             weight: 6 * zoomFactor.value,           // 边框宽度
             opacity: 1,          // 边框透明度
@@ -302,8 +311,7 @@ const polygonStyle = (feature: GeoJSON.Feature, isHighLight: boolean) => {
             : subEventColorScale(riskValue))
     return {
         color: (modeData.mode === "Modify" || solutionData.isMouseHover) &&
-            ((feature.properties?.initial_outlet != feature.properties?.current_outlet) || // 节点不同
-                (feature.properties?.initial_imperviousness != feature.properties?.current_imperviousness)) // 绿地覆盖率不同
+            (feature.properties?.initial_imperviousness != feature.properties?.current_imperviousness) // 绿地覆盖率不同
             ? 'red' : 'gray',      // 边框颜色
         weight: 1 * zoomFactor.value,           // 边框宽度
         opacity: 1,          // 边框透明度
@@ -369,18 +377,6 @@ const subMouseOverChangeHilight = (targetLayer: L.Polyline, feature: GeoJSON.Fea
             ditchLayer.setStyle(ditchStyle(ditchFeature, true))
         }
     })
-
-    if (modeData.mode === "Modify" && feature.properties && feature.properties.initial_outlet != feature.properties.current_outlet) {//修改模式下 高亮原有子汇水区出口
-        const outletName = feature.properties?.initial_outlet
-        nodesLayer.value?.eachLayer((nodeLayer: L.Layer) => {
-            if (nodeLayer instanceof L.CircleMarker || nodeLayer instanceof L.Rectangle) {
-                const nodeFeature = nodeLayer.feature
-                if (nodeFeature && nodeFeature.properties.name === outletName) {
-                    nodeLayer.setStyle(pointStyle(nodeFeature, true, true))
-                }
-            }
-        })
-    }
 }
 // 子汇水区移出时改变样式
 const subMouseOutChangeHilight = (targetLayer: L.Polyline, feature: GeoJSON.Feature) => {
@@ -507,7 +503,7 @@ const nodeMouseOutChangeHilight = (targetLayer: L.Polyline, feature: GeoJSON.Fea
 }
 
 // 渲染子汇水区图层
-let clickTimer = null;
+let subClickTimer = null;
 const renderSubsLayers = () => {
     if (!map.value) return
 
@@ -515,8 +511,6 @@ const renderSubsLayers = () => {
     if (subsLayer.value) {
         map.value.removeLayer(subsLayer.value as unknown as L.Layer)
     }
-
-    changedInitNodes.value = new Set()
 
     subsLayer.value = L.geoJSON(geoJsonSubs.value, {
         style: (feature) => {
@@ -528,9 +522,9 @@ const renderSubsLayers = () => {
         onEachFeature: (feature, layer) => {
             // 子汇水区单击事件
             layer.on('click', function (e) {
-                clearTimeout(clickTimer);
+                clearTimeout(subClickTimer);
 
-                clickTimer = setTimeout(() => {
+                subClickTimer = setTimeout(() => {
                     if (modeData.mode === "Modify") {
                         if (!modifyData.data) {
                             // 弹出属性卡片
@@ -542,7 +536,7 @@ const renderSubsLayers = () => {
 
             // 子汇水区双击事件
             layer.on('dblclick', function (e) {
-                clearTimeout(clickTimer); // 双击时清除定时器
+                clearTimeout(subClickTimer); // 双击时清除定时器
 
                 if (modeData.mode === "Modify") {
                     if (!modifyData.data) {
@@ -751,6 +745,7 @@ const renderArrowsLayers = (isRenderArrows: boolean = true) => {
 }
 
 // 渲染节点图层
+let nodeClickTimer = null;
 const renderNodesLayers = () => {
     if (!map.value) return
     // 清除现有图层
@@ -779,7 +774,9 @@ const renderNodesLayers = () => {
             marker.on('mouseover', function (e) {
                 const targetLayer = e.target
                 if (modifyData.data) {//已选中其他
-                    if (modifyData.type === "subcatchments" && modifyData.data.current_outlet != feature.properties?.name && modifyData.data.initial_outlet != feature.properties?.name) {
+                    if (modifyData.type === "subcatchments" && modifyData.data.current_outlet != feature.properties?.name
+                        || (modifyData.type === "node_next" && modifyData.data.name != feature.properties?.name)
+                    ) {
                         // 高亮区域样式
                         targetLayer.setStyle(pointStyle(feature, true))
                     }
@@ -793,7 +790,9 @@ const renderNodesLayers = () => {
             marker.on('mouseout', function (e) {
                 const targetLayer = e.target
                 if (modifyData.data) {
-                    if (modifyData.type === "subcatchments" && modifyData.data.current_outlet != feature.properties?.name && modifyData.data.initial_outlet != feature.properties?.name) {
+                    if (modifyData.type === "subcatchments" && modifyData.data.current_outlet != feature.properties?.name
+                        || (modifyData.type === "node_next" && modifyData.data.name != feature.properties?.name)
+                    ) {
                         // 高亮区域样式
                         targetLayer.setStyle(pointStyle(feature, false))
                     }
@@ -803,51 +802,124 @@ const renderNodesLayers = () => {
                 nodeMouseOutChangeHilight(targetLayer, feature)
             })
 
-            // 节点点击事件
+            // 节点单击事件
             marker.on('click', function (e) {
-                if (modeData.mode === "Observer") {//观察者模式
-                    const nodeName = feature.properties?.name
-                    if (selectedRegionData.selectedPointsName.includes(nodeName)) { // 当前点击的点在框选区域中时，才执行选中效果
-                        topologyData.isGetResults = false
-                        eventData.setSelectedNodeName(nodeName)
-                    }
-                } else {//修改模式
-                    // 如果当前已经选中了子汇水区，则修改子汇水区的出口
-                    if (modifyData.data) {
-                        if (modifyData.type === "subcatchments" && modifyData.data.current_outlet != feature.properties?.name) {
-                            // 恢复原始出口的样式
-                            subOutletMouseOutChangeHilight(modifyData.targetLayer, modifyData.geoJSONFeature!)
-                            // 修改值
-                            modifyData.data.current_outlet = feature.properties?.name
-                            // 高亮新出口的样式
-                            subOutletMouseOverChangeHilight(modifyData.targetLayer, modifyData.geoJSONFeature!)
+                clearTimeout(nodeClickTimer);
 
-                            // 修改对应ditch
-                            ditchesLayer.value?.eachLayer((ditchLayer) => {
-                                if (ditchLayer instanceof L.Polyline) {
-                                    const ditchFeature = ditchLayer.feature
-                                    if (ditchFeature && ditchFeature.properties.from_node === modifyData.data.name) {
-                                        ditchFeature.properties.to_node = feature.properties?.name
-                                        ditchFeature.geometry.coordinates[1] = feature.geometry.coordinates
-
-                                        renderDitchesLayers()
-                                        renderSubNodesLayers()
-                                        renderNodesLayers()
-                                    }
-                                }
-                            })
-
-                            modifyData.updateSubOutlet()
-                            modifyData.clearData()
-                            return
+                nodeClickTimer = setTimeout(() => {
+                    if (modeData.mode === "Observer") {//观察者模式
+                        const nodeName = feature.properties?.name
+                        if (selectedRegionData.selectedPointsName.includes(nodeName)) { // 当前点击的点在框选区域中时，才执行选中效果
+                            topologyData.isGetResults = false
+                            eventData.setSelectedNodeName(nodeName)
                         }
+                    } else {//修改模式
 
-                        return
-                    } else {
-                        modifyData.setData(feature.properties, "node", [e.originalEvent.clientX, e.originalEvent.clientY], e.target, feature)
+                        if (modifyData.data) {
+                            // 如果当前已经选中了子汇水区，则修改子汇水区的出口
+                            if (modifyData.type === "subcatchments" && modifyData.data.current_outlet != feature.properties?.name) {
+                                // 恢复原始出口的样式
+                                subOutletMouseOutChangeHilight(modifyData.targetLayer, modifyData.geoJSONFeature!)
+                                // 修改值
+                                modifyData.data.current_outlet = feature.properties?.name
+                                // 高亮新出口的样式
+                                subOutletMouseOverChangeHilight(modifyData.targetLayer, modifyData.geoJSONFeature!)
+
+                                // 修改对应ditch
+                                ditchesLayer.value?.eachLayer((ditchLayer) => {
+                                    if (ditchLayer instanceof L.Polyline) {
+                                        const ditchFeature = ditchLayer.feature
+                                        if (ditchFeature && ditchFeature.properties.from_node === modifyData.data.name) {
+                                            if (!ditchFeature.properties.initial_to_node) { // 初始值未保存时，保存初始值
+                                                ditchFeature.properties.initial_to_node = ditchFeature.properties.to_node
+                                            }
+                                            ditchFeature.properties.to_node = feature.properties?.name
+                                            ditchFeature.geometry.coordinates[1] = feature.geometry.coordinates
+
+                                            renderDitchesLayers()
+                                        }
+                                    }
+                                })
+
+                                modifyData.updateSubOutlet()
+                                modifyData.clearData()
+                                return
+                            }
+
+                            // 如果当前已经选中了节点，则修改该节点的下游节点
+                            if (modifyData.type === "node_next" && modifyData.data.current_outlet != feature.properties?.name) {
+                                modifyData.data.current_outlet = feature.properties?.name
+
+                                // 修改对应link
+                                linksLayer.value?.eachLayer((linkLayer) => {
+                                    if (linkLayer instanceof L.Polyline) {
+                                        const linkFeature = linkLayer.feature
+                                        if (linkFeature && linkFeature.properties.from_node === modifyData.data.name) {
+                                            if (!linkFeature.properties.initial_to_node) { // 初始值未保存时，保存初始值
+                                                linkFeature.properties.initial_to_node = linkFeature.properties.to_node
+                                            }
+                                            linkFeature.properties.to_node = feature.properties?.name
+                                            linkFeature.geometry.coordinates[1] = feature.geometry.coordinates
+                                        }
+                                    }
+                                })
+
+                                // 修改对应arrow
+                                arrowsLayer.value?.eachLayer((arrowLayer) => {
+                                    if (arrowLayer instanceof L.Polyline) {
+                                        const arrowFeature = arrowLayer.feature
+                                        if (arrowFeature && arrowFeature.properties.from_node === modifyData.data.name) {
+                                            if (!arrowFeature.properties.initial_to_node) { // 初始值未保存时，保存初始值
+                                                arrowFeature.properties.initial_to_node = arrowFeature.properties.to_node
+                                            }
+                                            arrowFeature.properties.to_node = feature.properties?.name
+
+                                            // 计算新的箭头坐标
+                                            const point1 = modifyData.geoJSONFeature.geometry.coordinates
+                                            const point2 = feature.geometry.coordinates
+                                            const x_diff = (point2[0] - point1[0]) / 3
+                                            const y_diff = (point2[1] - point1[1]) / 3
+                                            const arrowNode1 = [point1[0] + x_diff, point1[1] + y_diff]
+                                            const arrowNode2 = [point2[0] - x_diff, point2[1] - y_diff]
+
+                                            if (!arrowFeature.geometry.initial_coordinates) {
+                                                arrowFeature.geometry.initial_coordinates = arrowFeature.geometry.coordinates
+                                            }
+                                            arrowFeature.geometry.coordinates = [arrowNode1, arrowNode2]
+                                        }
+                                    }
+                                })
+
+                                // 重新渲染这几个图层
+                                renderLinksLayers()
+                                renderNodesLayers()
+                                renderArrowsLayers()
+
+                                // 更细数据
+                                modifyData.updateNodeNext()
+                                modifyData.clearData()
+                                return
+                            }
+
+                            return
+                        } else {
+                            modifyData.setData(feature.properties, "node", [e.originalEvent.clientX, e.originalEvent.clientY], e.target, feature)
+                        }
+                    }
+                }, 300); // 300毫秒内没有再次点击则认为是单击
+            })
+
+            // 节点双击事件
+            marker.on('dblclick', function (e) {
+                clearTimeout(nodeClickTimer); // 双击时清除定时器
+
+                if (modeData.mode === "Modify") {
+                    if (!modifyData.data) {
+                        // 弹出属性卡片
+                        modifyData.setData(feature.properties, "node_next", [e.originalEvent.clientX, e.originalEvent.clientY], e.target, feature);
                     }
                 }
-            })
+            });
 
             return marker
         }
@@ -916,6 +988,9 @@ const renderGeoJsonLayers = () => {
 
     renderSubNodesLayers()
     renderNodesLayers()
+
+    // 渲染修改提示
+    renderModifyTooltips()
 }
 
 // 在地图上渲染对应桑基图节点和子汇水区的别名
@@ -1006,6 +1081,156 @@ const renderSelectedRegionName = (isRender: boolean = true) => {
     renameLablesLayer.value.addTo(map.value)
 }
 
+// 在地图上为所有修改过的要素渲染小提示
+const renderModifyTooltips = () => {
+    if (!map.value) return
+    // 仅在修改模式或悬浮状态显示
+    if (modeData.mode !== 'Modify' && !solutionData.isMouseHover) {
+        if (modifyTooltipsLayer.value) {
+            map.value.removeLayer(modifyTooltipsLayer.value as unknown as L.Layer)
+            modifyTooltipsLayer.value = null
+        }
+        return
+    }
+
+    // 清除旧图层
+    if (modifyTooltipsLayer.value) {
+        map.value.removeLayer(modifyTooltipsLayer.value as unknown as L.Layer)
+    }
+    modifyTooltipsLayer.value = L.layerGroup()
+
+    const coordsSet = new Set<string>() // 用于存储已添加提示的坐标
+
+    const addTooltipAt = (coords: number[], html: string) => {
+        const [lng, lat] = coords
+        const coordsKey = `${lng},${lat}`
+        const content = `<div class="modify-tooltip-inner">${html}</div>`
+        const marker = L.marker([lat, lng], {
+            interactive: false,
+            icon: L.divIcon({
+                className: 'modify-tooltip',
+                iconSize: [140, 60],
+                iconAnchor: coordsSet.has(coordsKey) ? [-5, -45] : [-5, -5],
+                html: content
+            })
+        })
+        modifyTooltipsLayer.value!.addLayer(marker)
+        coordsSet.add(coordsKey)
+    }
+
+    let changedProperties = {
+        subs: new Map(),
+        imperviousness: new Map(),
+        links: new Map(),
+        nodes: new Map(),
+        nextNodes: new Map(),
+    };
+
+    // 悬浮的情况
+    if (solutionData.isMouseHover) {
+        const currentChangedProperties = solutionData.getSolutionChangedPropertiesByIdx(solutionData.mouseHoverIndex)
+        currentChangedProperties.forEach(([type, name, attribute, value]) => {
+            if (type === "Junction" || type === "storageunit") {
+                if (attribute === "current_depth") {
+                    changedProperties.nodes.set(`${type}.${name}`, { [attribute]: value })
+                } else if (attribute === "current_outlet") {
+                    changedProperties.nextNodes.set(`${type}.${name}`, { [attribute]: value })
+                }
+            } else if (type === "Conduit") {
+                changedProperties.links.set(`${type}.${name}`, { [attribute]: value })
+            } else if (type === "Subcatchment") {
+                if (attribute === "current_outlet") {
+                    changedProperties.subs.set(`${type}.${name}`, { [attribute]: value })
+                } else if (attribute === "current_imperviousness") {
+                    changedProperties.imperviousness.set(`${type}.${name}`, { [attribute]: value })
+                }
+            }
+        });
+    } else {
+        changedProperties = modifyData.changedProperties
+    }
+
+    // node 属性变化 depth
+    changedProperties.nodes.forEach((value: any, fullKey: string) => {
+        const nodeName = fullKey.split('.')[1]
+        const theValue = Object.values(value)[0]
+
+        const nodeIdx = geoData.name2IndexMap.nodes.get(nodeName) as number
+        const node = geoData.data.topology.nodes.features[nodeIdx]
+
+        const diffHtml = `Depth: ${node.properties.initial_depth} → ${theValue}`
+        const coords = node.geometry.coordinates
+
+        addTooltipAt(coords, diffHtml)
+    })
+
+    // node 属性变化 next_node
+    changedProperties.nextNodes.forEach((value: any, fullKey: string) => {
+        const nodeName = fullKey.split('.')[1]
+        const theValue = Object.values(value)[0]
+
+        const nodeIdx = geoData.name2IndexMap.nodes.get(nodeName) as number
+        const node = geoData.data.topology.nodes.features[nodeIdx]
+
+        const toNodeName = geoData.name2IndexMap.node2NextNode.get(nodeName)
+
+        const diffHtml = `Downstream junction: </br>${toNodeName} → ${theValue}`
+        const coords = node.geometry.coordinates
+
+        addTooltipAt(coords, diffHtml)
+    })
+
+    // link 属性变化 diameter
+    changedProperties.links.forEach((value: any, fullKey: string) => {
+        const linkName = fullKey.split('.')[1]
+        const theValue = Object.values(value)[0]
+
+        const linkIdx = geoData.name2IndexMap.links.get(linkName) as number
+        const link = geoData.data.topology.links.features[linkIdx]
+
+        const diffHtml = `Diameter: ${link.properties.initial_width} → ${theValue}`
+        const coords = [
+            (link.geometry.coordinates[0][0] + link.geometry.coordinates[1][0]) / 2,
+            (link.geometry.coordinates[0][1] + link.geometry.coordinates[1][1]) / 2
+        ]
+
+        addTooltipAt(coords, diffHtml)
+    })
+
+    // sub 属性变化 imperviousness
+    changedProperties.imperviousness.forEach((value: any, fullKey: string) => {
+        const subName = fullKey.split('.')[1]
+        const theValue = Object.values(value)[0]
+
+        const subIdx = geoData.name2IndexMap.subcatchments.get(subName) as number
+        const sub = geoData.data.topology.subcatchments.features[subIdx]
+        const subNode = geoData.data.topology.subnodes.features[subIdx]
+
+        const diffHtml = `Impervious area percentage: ${sub.properties.initial_imperviousness} → ${theValue}`
+        const coords = subNode.geometry.coordinates
+
+        addTooltipAt(coords, diffHtml)
+    })
+
+    // sub 属性变化 outlet
+    changedProperties.subs.forEach((value: any, fullKey: string) => {
+        const subName = fullKey.split('.')[1]
+        const theValue = Object.values(value)[0]
+
+        const subIdx = geoData.name2IndexMap.subcatchments.get(subName) as number
+        const sub = geoData.data.topology.subcatchments.features[subIdx]
+        const subNode = geoData.data.topology.subnodes.features[subIdx]
+
+        const diffHtml = `Downstream junction: ${sub.properties.initial_outlet} → ${theValue}`
+        const coords = subNode.geometry.coordinates
+
+        addTooltipAt(coords, diffHtml)
+    })
+
+    // 添加到地图
+    modifyTooltipsLayer.value.addTo(map.value)
+}
+
 // 挂载时初始化地图
 onMounted(() => {
     initMap()
@@ -1086,6 +1311,10 @@ const getDataFromBackend = async () => {
                 .range(["#c3e4f9", "#0F4C75"])
             subHighlightEventColorScale.domain([0.05, subEventMax.value])
                 .range(["#c3e4f9", "#0F4C75"])
+            riskValueRadiusFactorTotalScale.domain([30, nodeTotalMax.value])
+                .range([0.3, 2])
+            riskValueRadiusFactorEventScale.domain([0.05, nodeEventMax.value])
+                .range([0.3, 2])
         }
 
         // 请求拓扑数据
@@ -1220,7 +1449,6 @@ const handleLocateButtonClick = () => {
 // 开始模拟按钮
 const handleSimulateButtonClick = () => {
     modifyData.simulate()
-    changedInitNodes.value = new Set()
 }
 
 // 监听相关代码
@@ -1236,15 +1464,23 @@ const handleSimulateButtonClick = () => {
             if (nodeLayer instanceof L.CircleMarker || nodeLayer instanceof L.Rectangle) {
                 const nodeFeature = nodeLayer.feature
                 // if (nodeFeature && modifyData.changedProperties.nodes.has(nodeFeature.properties.type + "." + nodeFeature.properties.name)) {
-                if (nodeFeature && modifyData.changedProperties.nodes.has(nodeFeature.properties.type + "." + nodeFeature.properties.name) || changedInitNodes.value.has(nodeFeature.properties.name)) {
+                if (nodeFeature && modifyData.changedProperties.nodes.has(nodeFeature.properties.type + "." + nodeFeature.properties.name)) {
                     nodeLayer.setStyle(pointStyle(nodeFeature, false))
                 }
             }
         })
+
         linksLayer.value?.eachLayer((linkLayer: L.Layer) => {
             if (linkLayer instanceof L.Polyline) {
                 const linkFeature = linkLayer.feature
-                if (linkFeature && modifyData.changedProperties.links.has(linkFeature.properties.type + "." + linkFeature.properties.name)) {
+                const linkName = linkFeature.properties.type + "." + linkFeature.properties.name
+                if (linkFeature && modifyData.changedProperties.links.has(linkName)) {
+                    linkLayer.setStyle(lineStyle(linkFeature, false))
+                }
+
+                // 改变了当前节点的下个节点的情况
+                const nodeNextName = "Junction." + linkFeature.properties.from_node
+                if (linkFeature && modifyData.changedProperties.nextNodes.has(nodeNextName)) {
                     linkLayer.setStyle(lineStyle(linkFeature, false))
                 }
             }
@@ -1252,13 +1488,23 @@ const handleSimulateButtonClick = () => {
         subsLayer.value?.eachLayer((subLayer: L.Layer) => {
             if (subLayer instanceof L.Polygon) {
                 const subFeature = subLayer.feature
-                const subFeatureName = subFeature.properties.type + "." + subFeature.properties.name
-                const ImperviousnessName = "Imperviousness." + subFeature.properties.name
-                if (subFeature && (modifyData.changedProperties.subs.has(subFeatureName) || modifyData.changedProperties.imperviousness.has(ImperviousnessName))) {
+                const ImperviousnessName = "Subcatchment." + subFeature.properties.name
+                if (subFeature && modifyData.changedProperties.imperviousness.has(ImperviousnessName)) {
                     subLayer.setStyle(polygonStyle(subFeature, false))
                 }
             }
         })
+        ditchesLayer.value?.eachLayer((ditchLayer: L.Layer) => {
+            if (ditchLayer instanceof L.Polyline) {
+                const ditchFeature = ditchLayer.feature
+                const ditchName = "Subcatchment." + ditchFeature.properties.from_node
+                if (ditchFeature && modifyData.changedProperties.subs.has(ditchName)) {
+                    ditchLayer.setStyle(ditchStyle(ditchFeature, false))
+                }
+            }
+        })
+
+        renderModifyTooltips()
     })
 
     // 监听当前样式名字
@@ -1271,7 +1517,6 @@ const handleSimulateButtonClick = () => {
         renderGeoJsonLayers()
         topologyData.isGetResults = false
         eventData.setSelectedNodeName(null)
-        changedInitNodes.value = new Set()
     })
 
     // 监听地图位置
@@ -1399,6 +1644,7 @@ const handleSimulateButtonClick = () => {
                 nodeMouseOutChangeHilight(targetLayer, feature!)
             }
         }
+        renderModifyTooltips()
     })
 
     // 监听按钮状态变化
@@ -1409,6 +1655,18 @@ const handleSimulateButtonClick = () => {
         } else {
             // 按钮禁用时的逻辑
             removeSimulateButtonEventListeners()
+        }
+    })
+
+    // 监听选中节点
+    watch(() => eventData.selectedNodeName, (newVal, oldVal) => {
+        if (newVal) {
+            nodesLayer.value?.eachLayer((nodeLayer: L.Layer) => {
+                if (nodeLayer instanceof L.CircleMarker || nodeLayer instanceof L.Rectangle) {
+                    const nodeFeature = nodeLayer.feature
+                    nodeLayer.setStyle(pointStyle(nodeFeature, false))
+                }
+            })
         }
     })
 }
@@ -1525,6 +1783,25 @@ const handleSimulateButtonClick = () => {
 .simulate-button-disabled:hover {
     background-color: #fff;
 }
+</style>
 
-/* .rename-label {} */
+<style>
+.modify-tooltip {
+    background: transparent;
+    /* leaflet divIcon 外层透明，真正的样式在 inner */
+    pointer-events: none;
+    /* 不拦截鼠标事件 */
+}
+
+.modify-tooltip-inner {
+    font-size: 12px;
+    line-height: 1.2;
+    color: #ffffff;
+    background: rgba(0, 0, 0, 0.5);
+    width: auto;
+    height: auto;
+    padding: 5px;
+    border-radius: 5px;
+    text-align: center;
+}
 </style>

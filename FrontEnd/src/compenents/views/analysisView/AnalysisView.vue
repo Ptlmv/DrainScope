@@ -83,17 +83,6 @@ watchEffect(() => {
   }
 });
 
-
-// // 获取总的风险事件数据
-// const getRiskEventsData = async () => {
-//   try {
-//     const response = await axios.get('http://localhost:4000/get_riskevents')
-//     eventData.setRiskEventsData(response.data)
-//   } catch (error) {
-//     console.error('Error fetching risk events data:', error);
-//   }
-// }
-
 // 切换当前显示的风险事件
 const changeEvent = (eventName: string) => {
   solutionData.setSolutionIdx(0)

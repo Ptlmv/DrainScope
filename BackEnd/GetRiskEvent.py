@@ -26,7 +26,7 @@ def getRiskEvent(nodes):
             total_risk += nodes_result[node][event_name]
         events[event_name] = total_risk / nodes_num
     
-    print(events)
+    # print(events)
     sorted_events = sorted(events, key=lambda k: events[k], reverse=True)[:3]
 
     results = {}
