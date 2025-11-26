@@ -1,5 +1,6 @@
 from flask import Flask, request, jsonify
 from flask_cors import CORS
+import threading
 from pathlib import Path
 import json
 from datetime import datetime
@@ -10,6 +11,9 @@ from GetRiskEvent import getRiskEvent
 
 app = Flask(__name__)
 CORS(app, origins="*", methods=["GET", "POST", "OPTIONS"], allow_headers=["Content-Type", "Authorization"])
+
+# 全局仿真锁
+sim_lock = threading.Lock()
 
 @app.route('/get_geojson', methods=['GET'])
 def get_geojson():
@@ -92,9 +96,18 @@ def get_riskevents():
     
 @app.route('/change_property', methods=['POST'])
 def change_property():
+    # 尝试非阻塞获取锁；如果失败说明已有仿真在运行
+    acquired = sim_lock.acquire(blocking=False)
+    if not acquired:
+        return jsonify({
+            "error": "simulation_running",
+            "message": "A simulation is already in progress."
+        }), 409
+    # print(acquired)
+
     try:
         data = request.get_json()  # 获取请求体中的 JSON 数据
-        print(data)
+        # print(data)
         event_name = data["eventName"]
         changedInfo = data["changedInf"]
         file_name = find_temp_flie({"event_name": event_name, "changedInfo": changedInfo})
@@ -112,6 +125,14 @@ def change_property():
         return jsonify({"error": "File not found"}), 404
     except json.JSONDecodeError:
         return jsonify({"error": "Failed to decode JSON"}), 500
+    except Exception as e:
+        # 防御性：防止异常导致锁不释放
+        print("Simulation error:", e)
+        return jsonify({"error": "Simulation error"}), 500
+    finally:
+        # 无论成功失败都释放锁
+        sim_lock.release()
+        # print(acquired)
    
     
 if __name__ == '__main__':
