@@ -3,11 +3,13 @@ from flask_cors import CORS
 import threading
 from pathlib import Path
 import json
+import os
 from datetime import datetime
 from Functions import calculateArrows
 from ReSim import getAllSim, getRiskValue
 from FindTemp import find_temp_flie
 from GetRiskEvent import getRiskEvent
+from InitialSim import getOneSim
 
 app = Flask(__name__)
 CORS(app, origins="*", methods=["GET", "POST", "OPTIONS"], allow_headers=["Content-Type", "Authorization"])
@@ -57,7 +59,7 @@ def get_geojson():
         return jsonify({"error": "Failed to decode JSON"}), 500  # 如果解析 JSON 失败，返回错误
 
 
-    
+
 @app.route('/get_topology', methods=['GET'])
 def get_topology():
     try:
@@ -74,8 +76,12 @@ def get_topology():
 @app.route('/get_event/<name>', methods=['GET'])
 def get_events_by_name(name):
     try:
-        with open('./data/riskevents/'+ name +'.json', 'r') as file:
-            event = json.load(file)  # 读取并解析 JSON 文件
+        path = os.path.join('./data/riskevents', f'{name}.json')
+        if not os.path.exists(path):
+            event = getOneSim(name)
+
+        with open(path, 'r', encoding='utf-8') as file:
+            event = json.load(file)
 
         return jsonify(event)
     except FileNotFoundError:

@@ -45,13 +45,9 @@ def getValueSeries(event, nodes):
     start_time = risk_events[event][0]
     end_time = risk_events[event][1]
 
-    region = ''
-    if 'G60R303' in nodes:
+    region = 'rg5425'
+    if ('G70F100' in nodes) or ('G60R303' in nodes):
         region = 'rg5427'
-    elif 'G73R453' in nodes:
-        region = 'rg5425'
-    else:
-        return []
     
     with open('./swmm/rg_2011_mul3.dat', 'r', encoding='utf-8') as file:
         lines = file.readlines()

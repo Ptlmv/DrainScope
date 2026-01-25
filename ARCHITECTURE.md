@@ -66,9 +66,12 @@ The backend is implemented in Python and exposed via Flask in `App.py`. It reads
 
 - `BackEnd/`
   - `App.py` – main Flask application, defines REST endpoints consumed by the frontend.
+  - `InitialSim.py` – batch simulation utility that collects SWMM outputs for the selected drainage system under historical rainfall events. These precomputed results are used for system initialization; although generation is time-consuming, it is performed only once per drainage system.
   - `ReSim.py` – resimulation logic using PySWMM, including SWMM input manipulation and result aggregation.
   - `SubExtraction.py` – Python implementation of sub-system extraction.
   - `data/`
+    - `rain_combined_2011.csv` – a catalog of rainfall events in 2011 for the selected drainage system (e.g., start/end timestamps).
+    - `temp.json` – records metadata for each event stored in resim/. **If you delete any event files under resim/, make sure to also remove the corresponding entries in temp.json to keep them consistent**.
     - `geojson_var.json` – main input for DrainScope. A GeoJSON structure containing:
       - nodes, links, subcatchments, and related features;
       - coordinates for map rendering;
